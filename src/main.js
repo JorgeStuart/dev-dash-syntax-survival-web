@@ -570,8 +570,11 @@ if (btnStartMatch) {
   });
 }
 
+let lastLocalHp = null;
+
 function enterMatchUI() {
   isPlaying = true;
+  lastLocalHp = null;
   activeTerminalId = null;
   activeSnippet = null;
   terminalCooldownUntil = 0;
@@ -604,6 +607,7 @@ function hideLeaveModal() {
 
 function leaveMatchToLobby() {
   isPlaying = false;
+  lastLocalHp = null;
   activeTerminalId = null;
   activeSnippet = null;
   activeMergeChallengeId = null;
@@ -1242,9 +1246,21 @@ function renderUpgradeChoices() {
   upgradeCardsEl.innerHTML = picks
     .map(
       (u, idx) => `
-      <button class="upgrade-card-btn" data-upg="${u.id}">
-        <strong>[${idx + 1}] ${u.title}</strong>
-        <span>${u.desc}</span>
+      <button class="upgrade-card-btn" data-upg="${u.id}" style="--upg-color: ${u.color};">
+        <div class="upgrade-card-header">
+          <span class="upgrade-icon-wrap" style="color:${u.color}; border-color:${u.color}; background:${u.color}15;">
+            ${u.icon}
+          </span>
+          <div class="upgrade-header-text">
+            <span class="upgrade-tag" style="color:${u.color};">${u.tag}</span>
+            <strong class="upgrade-name">${u.title}</strong>
+          </div>
+          <span class="upgrade-key-pill">[${idx + 1}]</span>
+        </div>
+        <p class="upgrade-desc">${u.desc}</p>
+        <div class="upgrade-badges-row">
+          ${(u.badges || []).map((b) => `<span class="upg-pill" style="border-color:${u.color}55; color:${u.color}; background:${u.color}14;">${b}</span>`).join('')}
+        </div>
       </button>`
     )
     .join('');
@@ -1338,6 +1354,23 @@ function gameLoop(now) {
 
     renderer.render(currentSnapshot, p2p.myId, dt);
     updateHUD();
+
+    // Feedback tátil e audiovisual ao tomar contato / dano
+    const me = currentSnapshot.players.find((p) => p.id === p2p.myId);
+    if (me) {
+      if (typeof lastLocalHp === 'number' && me.hp < lastLocalHp - 0.5 && me.respawnTimer <= 0) {
+        sfx.playerHurt();
+        renderer.triggerScreenShake(0.65);
+        try {
+          if (typeof navigator !== 'undefined' && navigator.vibrate) {
+            navigator.vibrate(45);
+          }
+        } catch (_) {}
+      }
+      lastLocalHp = me.hp;
+    } else {
+      lastLocalHp = null;
+    }
   } else {
     // Fundo animado e preview animado do bonequinho selecionado no lobby
     previewWalkPhase += dt * 7.5;

@@ -54,7 +54,7 @@ const DEV_SKINS = {
  * Desenha o bonequinho original do DevDash ("Desenvolvedor de Óculos + Crachá + Camiseta </> + Teclado Mecânico RGB")
  * Portado diretamente de TerminalVisual.gd com variações visuais por stack e cor neon.
  */
-export function drawDeveloperCharacter(ctx, { devClass = 'fullstack', color = '#00e5ff', walkCycle = 0, facing = 1, isMe = false }) {
+export function drawDeveloperCharacter(ctx, { devClass = 'fullstack', color = '#00e5ff', walkCycle = 0, facing = 1, isMe = false, hitFlash = 0 }) {
   const skin = DEV_SKINS[devClass] || DEV_SKINS.fullstack;
   const isWalking = walkCycle > 0.01;
   const bounce = isWalking ? Math.abs(Math.sin(walkCycle * 2.0)) * 2.2 : 0;
@@ -218,6 +218,19 @@ export function drawDeveloperCharacter(ctx, { devClass = 'fullstack', color = '#
     ctx.fillRect(k.x, k.y, k.w, k.h);
   }
 
+  // Efeito de impacto/dano: flash vermelho e aura de contato no corpo do Dev
+  if (hitFlash > 0.05) {
+    ctx.save();
+    ctx.strokeStyle = '#ff3344';
+    ctx.lineWidth = 2.5;
+    ctx.fillStyle = `rgba(255, 51, 68, ${Math.min(0.55, hitFlash * 0.55)})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 18, 25, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -228,8 +241,13 @@ export class GameRenderer {
     this.camX = 0;
     this.camY = 0;
     this.orbitalPhase = 0;
+    this.screenShake = 0;
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  triggerScreenShake(intensity = 0.5) {
+    this.screenShake = Math.max(this.screenShake, Math.min(1.2, intensity));
   }
 
   resize() {
@@ -257,10 +275,19 @@ export class GameRenderer {
     const isMobileScreen = Math.min(w, h) < 768;
     const cameraZoom = isMobileScreen ? 0.76 : 1.0;
 
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.screenShake > 0) {
+      this.screenShake = Math.max(0, this.screenShake - dt * 4.0);
+      const intensity = this.screenShake * 10;
+      shakeX = (Math.random() - 0.5) * intensity;
+      shakeY = (Math.random() - 0.5) * intensity;
+    }
+
     ctx.save();
     ctx.translate(w / 2, h / 2);
     ctx.scale(cameraZoom, cameraZoom);
-    ctx.translate(-this.camX, -this.camY);
+    ctx.translate(-this.camX + shakeX, -this.camY + shakeY);
 
     this.drawDataCenterFloor(ctx, w / cameraZoom, h / cameraZoom);
     this.drawArenaBorders(ctx);
@@ -341,6 +368,17 @@ export class GameRenderer {
     }
 
     ctx.restore();
+
+    // Vinheta de dano vermelho na tela quando o jogador toma contato/dano
+    if (me && me.hitFlash > 0.05 && me.respawnTimer <= 0) {
+      ctx.save();
+      const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.72);
+      grad.addColorStop(0, 'rgba(255, 30, 60, 0)');
+      grad.addColorStop(1, `rgba(255, 30, 60, ${Math.min(0.38, me.hitFlash * 0.38)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
 
     // 9. Minimapa / Radar da Arena Compartilhada
     this.drawMinimap(ctx, snapshot, myPlayerId);
@@ -769,6 +807,7 @@ export class GameRenderer {
       walkCycle: p.walkCycle,
       facing: p.facing || 1,
       isMe,
+      hitFlash: p.hitFlash || 0,
     });
 
     // Nome, Level e Barra de HP acima do boneco

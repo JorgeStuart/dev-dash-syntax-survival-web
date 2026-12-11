@@ -29,12 +29,60 @@ for (let gx = -850; gx <= 850; gx += 340) {
 }
 
 export const UPGRADE_OPTIONS = [
-  { id: 'blaster', title: '⚡ Syntax Blaster +1', desc: '+1 projétil de código e +22% dano base' },
-  { id: 'orbital', title: '🌀 Git Orbital +1', desc: 'Adiciona um satélite Git giratório ao redor do Dev' },
-  { id: 'lightning', title: '🌩️ Regex Lightning +1', desc: 'Raios automáticos atingem inimigos próximos (+Dano)' },
-  { id: 'firewall', title: '🔥 Firewall Aura +1', desc: 'Aura térmica que queima bugs ao redor continuamente' },
-  { id: 'haste', title: '🚀 Overclock CPU', desc: '+18% Velocidade de Disparo, +12% Move Speed e +35 HP' },
-  { id: 'magnet', title: '🧲 Garbage Collector', desc: '+65% Raio de coleta de XP e +120 Commits na hora' },
+  {
+    id: 'blaster',
+    icon: '⚡',
+    title: 'Syntax Blaster',
+    tag: 'TIRO DE CÓDIGO',
+    color: '#00e5ff',
+    desc: 'Dispara mais projéteis de código com dano aumentado.',
+    badges: ['+1 Projétil', '+22% Dano'],
+  },
+  {
+    id: 'orbital',
+    icon: '🌀',
+    title: 'Git Orbital',
+    tag: 'ESCUDO OFENSIVO',
+    color: '#a855f7',
+    desc: 'Satélite que gira ao redor do Dev triturando bugs por contato.',
+    badges: ['+1 Satélite', 'Dano ao Tocar'],
+  },
+  {
+    id: 'lightning',
+    icon: '🌩️',
+    title: 'Regex Lightning',
+    tag: 'RAIO AUTOMÁTICO',
+    color: '#ffb020',
+    desc: 'Relâmpagos automáticos eletrocutam múltiplos bugs na tela.',
+    badges: ['Choque em Cadeia', '+Dano Crítico'],
+  },
+  {
+    id: 'firewall',
+    icon: '🔥',
+    title: 'Firewall Aura',
+    tag: 'AURA TÉRMICA',
+    color: '#ff2d95',
+    desc: 'Anel de fogo 360° que queima bugs próximos continuamente.',
+    badges: ['Aura 360°', 'Queima Constante'],
+  },
+  {
+    id: 'haste',
+    icon: '🚀',
+    title: 'Overclock CPU',
+    tag: 'CADÊNCIA & VIDA',
+    color: '#38bdf8',
+    desc: 'Atira mais rápido, anda mais rápido e recupera vida máxima.',
+    badges: ['+18% Cadência', '+12% Vel.', '+35 HP'],
+  },
+  {
+    id: 'magnet',
+    icon: '🧲',
+    title: 'Garbage Collector',
+    tag: 'COLETA & COMMITS',
+    color: '#33ff88',
+    desc: 'Atrai cristais de XP de longe e concede commits instantâneos.',
+    badges: ['+65% Raio Ímã', '+120 Commits'],
+  },
 ];
 
 const BOT_PROFILES = [
@@ -192,6 +240,8 @@ export class GameEngine {
       magnetRadius: 115,
       walkCycle: 0,
       facing: 1,
+      hitFlash: 0,
+      damageCooldown: 0,
     };
   }
 
@@ -492,7 +542,14 @@ export class GameEngine {
         break;
     }
 
-    this.addFloatingText(p.x, p.y - 30, `⬆️ UPGRADE: ${upgradeId.toUpperCase()}`, '#00e5ff');
+    const upg = UPGRADE_OPTIONS.find((u) => u.id === upgradeId);
+    const upgTitle = upg ? `${upg.icon} ${upg.title.toUpperCase()}` : `⬆️ UPGRADE: ${upgradeId.toUpperCase()}`;
+    const upgColor = upg ? upg.color : '#00e5ff';
+    this.addFloatingText(p.x, p.y - 34, upgTitle, upgColor);
+    if (!p.isBot) {
+      const badgeText = upg?.badges ? ` (${upg.badges.join(' • ')})` : '';
+      this.showBanner(`${upg?.icon || '⚡'} UPGRADE ATIVADO: ${upg?.title || upgradeId}${badgeText}`, 2.8);
+    }
     return true;
   }
 
@@ -756,7 +813,19 @@ export class GameEngine {
               boss.y -= ((p.y - boss.y) / pDist) * 90 * dt;
             }
           } else {
+            const pushX = pDist > 0.1 ? (p.x - boss.x) / pDist : 1;
+            const pushY = pDist > 0.1 ? (p.y - boss.y) / pDist : 0;
+            p.x += pushX * 130 * dt;
+            p.y += pushY * 130 * dt;
+
             p.hp -= 24 * dt;
+            p.hitFlash = 1.0;
+
+            if ((p.damageCooldown || 0) <= 0) {
+              p.damageCooldown = 0.3;
+              this.addFloatingText(p.x, p.y - 20, '-8', '#ff3344');
+            }
+
             if (p.hp <= 0) {
               this.handlePlayerDown(p);
             }
@@ -807,6 +876,12 @@ export class GameEngine {
 
   tickPlayers(dt) {
     for (const p of this.snapshot.players) {
+      if (p.hitFlash > 0) {
+        p.hitFlash = Math.max(0, p.hitFlash - dt * 4.5);
+      }
+      if (p.damageCooldown > 0) {
+        p.damageCooldown = Math.max(0, p.damageCooldown - dt);
+      }
       p.terminalCooldownRemaining = Math.max(0, p.terminalCooldownRemaining - dt);
       if (p.activeBuffs) {
         for (const k of Object.keys(p.activeBuffs)) {
@@ -1278,8 +1353,27 @@ export class GameEngine {
                 e.y -= ((p.y - e.y) / pDist) * 85 * dt;
               }
             } else {
+              // Contato físico: Knockback + Dano + Hit Flash
+              const pushX = pDist > 0.1 ? (p.x - e.x) / pDist : 1;
+              const pushY = pDist > 0.1 ? (p.y - e.y) / pDist : 0;
+
+              // Knockback suave em ambos (sensação de impacto físico e colisão)
+              p.x += pushX * 110 * dt;
+              p.y += pushY * 110 * dt;
+              e.x -= pushX * 60 * dt;
+              e.y -= pushY * 60 * dt;
+
               const dps = e.kind === 'boss' ? 34 : e.kind === 'hacker' ? 22 : 14 + e.tier * 4;
               p.hp -= dps * dt;
+              p.hitFlash = 1.0;
+
+              // Pulso de impacto periódico com texto flutuante de dano
+              if ((p.damageCooldown || 0) <= 0) {
+                p.damageCooldown = 0.28;
+                const hitDmg = Math.max(1, Math.round(dps * 0.28));
+                this.addFloatingText(p.x + (Math.random() - 0.5) * 16, p.y - 20, `-${hitDmg}`, '#ff3344');
+              }
+
               if (p.hp <= 0) {
                 this.handlePlayerDown(p);
               }

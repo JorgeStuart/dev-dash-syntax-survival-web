@@ -55,6 +55,13 @@ class SoundSynth {
     this.playTone(150, 0.12, 'sawtooth', 0.07, 110);
   }
 
+  playerHurt() {
+    this.playTone(160, 0.11, 'sawtooth', 0.12, 65);
+    setTimeout(() => {
+      this.playTone(95, 0.14, 'square', 0.08, 45);
+    }, 35);
+  }
+
   terminalSuccess() {
     this.playTone(523.25, 0.1, 'triangle', 0.08);
     setTimeout(() => this.playTone(659.25, 0.1, 'triangle', 0.08), 80);
